@@ -1,0 +1,22 @@
+# Raw Yelp Open Dataset files are ~8.7 GB and covered by Yelp's dataset
+# license -- keep them local only.
+yelp_dataset/
+data/raw/
+
+# Filtered Yelp data written by R/import.R. It is still Yelp's data, so it
+# stays local too; rebuild it with `Rscript R/import.R` (see README).
+data/new_orleans/
+
+# Documents that are not part of the project: Yelp's dataset documentation
+# and the course's assignment instructions (.qmd, .html and _files/)
+Yelp Dataset Documentation & ToS copy.pdf
+yelp new orleans project instructions*
+
+# R / Quarto / OS clutter
+.Rhistory
+.RData
+.Rproj.user/
+.quarto/
+**/*.quarto_ipynb
+*_files/libs/
+.DS_Store

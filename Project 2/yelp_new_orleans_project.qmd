@@ -1,0 +1,1116 @@
+---
+pagetitle: "Best Seafood, Cajun/Creole & Southern Food in New Orleans"
+lang: en
+title-block-style: none
+aliases:
+  - index.html
+format:
+  html:
+    toc: true
+    toc-location: left
+    toc-depth: 2
+    toc-expand: true
+    toc-title: "On this page"
+    code-fold: true
+    code-summary: "Show code"
+    code-tools: true
+    code-overflow: wrap
+    fig-align: center
+    tbl-cap-location: top
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+# All data work lives in R/analysis.R. Source it once here, then show each
+# labelled section of it next to the step it belongs to.
+source("R/analysis.R")
+knitr::read_chunk("R/analysis.R")
+
+fmt <- function(x) scales::comma(x)
+pct <- function(x, accuracy = 1) scales::percent(x, accuracy = accuracy)
+sgn <- function(x, digits = 2) sprintf(paste0("%+.", digits, "f"), x)
+gb  <- function(bytes) sprintf("%.1f GB", bytes / 1e9)
+mb  <- function(bytes) ifelse(bytes < 1e6, sprintf("%.0f KB", bytes / 1e3), sprintf("%.1f MB", bytes / 1e6))
+
+top1        <- top10[1, ]
+usable_ward <- ward_results |> filter(enough_data)
+usable_zip  <- zcta_results |> filter(enough_data)
+best_zip    <- usable_zip[1, ]
+second_zip  <- usable_zip[2, ]
+best_ward   <- usable_ward[1, ]
+ward_row    <- geo_comparison |> filter(`Geographic system` == "Ward")
+zip_row     <- geo_comparison |> filter(`Geographic system` != "Ward")
+biggest_zip <- st_drop_geometry(zcta_map) |> slice_max(restaurants, n = 1)
+best_zip_rated <- ranked_restaurants |>
+  filter(zcta == best_zip$area) |>
+  arrange(desc(average_normalized_score))
+bz_hoods   <- best_zip_rated |> count(neighborhood, sort = TRUE)
+bz_span_km <- selected_points |>
+  filter(business_id %in% best_zip_rated$business_id) |>
+  st_distance() |> max() |> as.numeric() / 1000
+wins_zip     <- sum(area_robustness$best_zip_id == best_zip$area)
+ward_winners <- unique(area_robustness$best_ward_id)
+core_zips <- zcta_results |> filter(area %in% c("70112", "70116", "70130"))
+core_avg  <- weighted.mean(core_zips$avg_normalized, core_zips$rated_restaurants)
+zip_shape  <- area_shapes |> filter(system != "Ward")
+ward_shape <- area_shapes |> filter(system == "Ward")
+bz_shape   <- zip_shape |> filter(area == best_zip$area)
+best_ward_km <- ward_shape$length_km[ward_shape$area == best_ward$area]
+n_zcta_with_selected <- n_distinct(selected_points$zcta, na.rm = TRUE)
+last_review <- max(category_reviews$review_date)
+n_selected  <- nrow(selected_restaurants)
+top10_overlap_raw <- sum(top10$business_id %in% top10_raw$business_id)
+mv <- function(n) ranked_restaurants |> filter(name == n) |> slice(1)
+mv_up1 <- mv("Arnaud's Restaurant"); mv_up2 <- mv("Galatoire's Restaurant"); mv_up3 <- mv("Gautreau's Restaurant")
+mv_dn1 <- mv("Gallier Restaurant & Oyster Bar"); mv_dn2 <- mv("Marjie's Grill")
+mrjohn <- top10 |> filter(name == "Mr John's Steakhouse")
+```
+
+::: {.hero}
+::: {.eyebrow}
+Yelp Open Dataset · New Orleans, Louisiana · MATH 167R Project 2
+:::
+
+::: {.hero-title}
+Where to find the best Seafood, Cajun/Creole & Southern food in New Orleans
+:::
+
+::: {.lede}
+I filtered `r fmt(import_log$review_lines_scanned)` Yelp reviews down to the `r fmt(nrow(category_reviews))` written about `r fmt(n_selected)` New Orleans restaurants serving seafood, Cajun/Creole or Southern food. Then I asked which places stand out *once you account for how generous each reviewer is*, and whether **wards** or **ZIP codes** do a better job of pointing a visitor to them.
+:::
+
+::: {.question}
+**Research question.** Where can a visitor find the best seafood, Cajun/Creole and Southern restaurants in New Orleans, and do wards or ZIP codes better identify where the most reliably high-rated options are?
+:::
+
+::: {.kpi-grid}
+::: {.kpi}
+[`r fmt(n_selected)`]{.kpi-value}
+
+[restaurants in the category group]{.kpi-label}
+:::
+::: {.kpi}
+[`r fmt(nrow(category_reviews))`]{.kpi-value}
+
+[reviews of those restaurants]{.kpi-label}
+:::
+::: {.kpi}
+[`r fmt(nrow(eligible_reviewers))`]{.kpi-value}
+
+[reviewers with `r min_reviewer_reviews`+ reviews, used for the adjusted score]{.kpi-label}
+:::
+::: {.kpi}
+[`r fmt(nrow(ranked_restaurants))`]{.kpi-value}
+
+[open restaurants with enough evidence to rank]{.kpi-label}
+:::
+:::
+
+[See the top 10](#top-10){.btn-hero} [Best ZIP code](#best-zip){.btn-hero} [ZIP codes vs. wards](#geography){.btn-hero .ghost} [How it was built](#data){.btn-hero .ghost}
+
+::: {.byline}
+By Tejas Manjunatha · Updated `r format(Sys.Date(), "%B %d, %Y")` · Data: Yelp Open Dataset (reviews through `r format(last_review, "%B %Y")`), U.S. Census TIGER/Line, City of New Orleans (data.nola.gov)
+:::
+:::
+
+## The short answer {#answer}
+
+::: {.answer-grid}
+::: {.answer .gold}
+::: {.answer-label}
+Best restaurant
+:::
+::: {.answer-big}
+`r top1$name`
+:::
+Experienced reviewers rated it **`r sgn(top1$average_normalized_score)` stars above their own usual rating**, the highest of any open restaurant in the group, across `r top1$number_of_reviews_eligible_reviewers` of their reviews (`r sprintf("%.2f", top1$average_stars_all_reviewers)` stars from all `r fmt(top1$number_of_reviews_all_reviewers)` reviewers).
+:::
+
+::: {.answer}
+::: {.answer-label}
+Better geography
+:::
+::: {.answer-big}
+ZIP codes
+:::
+`r zip_row$"Areas with ≥ min rated"` ZIP codes have enough rated restaurants to compare, meeting the project's 7-area requirement. ZIP codes are the areas on every modern address, and they are compact blocks rather than the long, narrow strips that wards form.
+:::
+
+::: {.answer .red}
+::: {.answer-label}
+Best ZIP code
+:::
+::: {.answer-big}
+`r best_zip$area`
+:::
+**Its `r best_zip$rated_restaurants` rated restaurants average `r sgn(best_zip$avg_normalized)` stars** above experienced reviewers' usual rating, the highest of any ZIP code. It stays on top at `r wins_zip` of 5 review thresholds tested. Most are in `r knitr::combine_words(head(bz_hoods$neighborhood, 3))`.
+:::
+:::
+
+::: {.takeaway}
+**How to use this.** Start with the top-10 list below. If you would rather pick an area and wander, ZIP `r best_zip$area` (the Bywater, Marigny and St. Roch, just downriver of the French Quarter) scores highest. ZIP `r second_zip$area` (`r second_zip$main_neighborhoods`) is next at `r sgn(second_zip$avg_normalized)`. The French Quarter and CBD ZIP codes (70112, 70116 and 70130) have the most restaurants, but on average their restaurants score **below** reviewers' norms (`r sgn(core_avg)`).
+:::
+
+## Top 10 restaurants {#top-10}
+
+::: {.section-kicker}
+Deliverable 1 · Ranked by reviewer-adjusted score
+:::
+
+Each restaurant below is **open** (as of the Yelp snapshot) and has at least **`r min_eligible_reviews` reviews from experienced reviewers**: people with `r min_reviewer_reviews` or more reviews in this category group. They are ranked by the **average normalized score**: how many stars above or below *their own usual rating* those reviewers gave the restaurant. [How "best" is defined](#define-best) explains each threshold.
+
+::: {.panel-tabset}
+
+### Cards
+
+```{r}
+#| label: top10-cards
+#| echo: false
+#| results: asis
+chip_cats <- function(s, c, so) {
+  out <- character()
+  if (s)  out <- c(out, '<span class="chip cat-seafood">Seafood</span>')
+  if (c)  out <- c(out, '<span class="chip cat-cajun">Cajun/Creole</span>')
+  if (so) out <- c(out, '<span class="chip cat-southern">Southern</span>')
+  paste(out, collapse = "")
+}
+cards <- top10 |>
+  mutate(html = sprintf(
+    '<div class="r-card"><div class="rank">%d</div><div class="r-name">%s</div><div class="r-where">ZIP %s · %s · %s</div><div class="r-stats"><span class="chip pos">%s vs. reviewer norm</span><span class="chip">%.2f&#9733; · %s reviews</span>%s</div></div>',
+    rank_adjusted, htmltools::htmlEscape(name), zcta,
+    htmltools::htmlEscape(neighborhood), htmltools::htmlEscape(address),
+    sgn(average_normalized_score), average_stars_all_reviewers,
+    fmt(number_of_reviews_all_reviewers),
+    pmap_chr(list(is_seafood, is_cajun, is_southern), chip_cats)
+  ))
+cat('<div class="top10">', paste(cards$html, collapse = ""), '</div>', sep = "")
+```
+
+### Table
+
+```{r}
+#| label: tbl-top10
+#| tbl-cap: "Top 10 open Seafood, Cajun/Creole and Southern restaurants by average normalized score. 'Raw rank' is where the restaurant would place among the same restaurants if ranked by ordinary average stars."
+top10 |>
+  transmute(
+    Rank = rank_adjusted, Restaurant = name, Category = category_group,
+    ZIP = zcta, Ward = ward, Neighborhood = neighborhood,
+    `Reviews (all)` = number_of_reviews_all_reviewers,
+    `Avg stars (all)` = round(average_stars_all_reviewers, 2),
+    `Eligible reviews` = number_of_reviews_eligible_reviewers,
+    `Avg normalized score` = sgn(average_normalized_score),
+    `Raw rank` = rank_raw
+  ) |>
+  knitr::kable(format.args = list(big.mark = ","))
+```
+
+:::
+
+### Where the top 10 are
+
+```{r}
+#| label: fig-top10-map
+#| fig-cap: !expr 'paste0("The top 10 are spread across ", n_distinct(top10$zcta), " different ZIP codes: there is no single \"restaurant row\" for this food. ZIP ", best_zip$area, ", shaded gold, has the highest average score. Grey numbers are ZIP codes.")'
+top10_points <- selected_points |>
+  inner_join(top10 |> select(business_id, rank_adjusted), by = "business_id") |>
+  mutate(label = paste0(rank_adjusted, ". ", name),
+         podium = rank_adjusted <= 3)
+
+view_box <- st_bbox(st_buffer(st_union(top10_points), 2500))
+# label each ZIP area, skipping the single-building ZIP areas (70139, 70163)
+zip_labels <- st_point_on_surface(zctas_city) |>
+  filter(as.numeric(st_area(zctas_city)) > 5e5)
+
+p_top10 <- ggplot() +
+  geom_sf(data = zctas_city,
+          aes(fill = zcta == best_zip$area),
+          color = "#a8a196", linewidth = 0.35, show.legend = FALSE) +
+  scale_fill_manual(values = c(`TRUE` = "#f6e7b8", `FALSE` = "#f4f1ea")) +
+  geom_sf_text(data = zip_labels, aes(label = zcta),
+               color = "#9a9385", size = 3.3, fontface = "bold") +
+  geom_sf(data = top10_points, aes(color = podium), size = 4.2) +
+  scale_color_manual(values = c(`TRUE` = "#c9a227", `FALSE` = "#b5452b"),
+                     guide = "none") +
+  # ZIP labels are added as unlabelled points so restaurant labels avoid them
+  geom_label_repel(
+    data = rbind(top10_points |> transmute(label, psize = 4.2),
+                 zip_labels |> transmute(label = "", psize = 24)),
+    aes(label = label, geometry = geometry, point.size = psize),
+    stat = "sf_coordinates", size = 3.4, min.segment.length = 0,
+    box.padding = 0.6, point.padding = 0.4, label.size = 0.2,
+    fill = "white", color = nola_ink, seed = 42, max.overlaps = Inf
+  ) +
+  coord_sf(xlim = view_box[c("xmin", "xmax")], ylim = view_box[c("ymin", "ymax")],
+           expand = FALSE) +
+  labs(title = "The top 10 Seafood, Cajun/Creole & Southern restaurants",
+       subtitle = "Ranked by reviewer-adjusted score; boundaries are ZIP code areas (ZCTAs)",
+       caption = "Sources: Yelp Open Dataset; ZIP code areas from the U.S. Census Bureau (TIGER/Line, via tigris)") +
+  theme_nola_map() +
+  theme(panel.background = element_rect(fill = "#fbfaf7", color = NA))
+
+save_fig(p_top10, "fig_top10_map", width = 11, height = 8.5)
+```
+
+## The best ZIP code {#best-zip}
+
+::: {.section-kicker}
+Which ZIP code has the strongest restaurants overall?
+:::
+
+:::: {.grid}
+::: {.g-col-12 .g-col-lg-5}
+A visitor choosing an area wants to know: **how good are the restaurants here, on average?** I measure that in two steps.
+
+1. **Rated restaurants.** Only restaurants that made it into the ranking count: open, with at least `r min_eligible_reviews` reviews from experienced reviewers. That gives `r nrow(ranked_restaurants)` restaurants.
+2. **ZIP code score.** For each ZIP code, the **average normalized score** of its rated restaurants: how far, on average, experienced reviewers rated them above or below their own usual rating. An average over 2 or 3 restaurants is too noisy, so ZIP codes with fewer than `r min_area_restaurants` rated restaurants are shown in grey and not ranked.
+
+**ZIP `r best_zip$area`** comes out on top. Its `r best_zip$rated_restaurants` rated restaurants average **`r sgn(best_zip$avg_normalized)`** stars above reviewers' norms (`r sprintf("%.2f", best_zip$avg_stars_all)` stars from all reviewers). ZIP `r second_zip$area` is next at `r sgn(second_zip$avg_normalized)`. A score of 0 means "exactly as good as these reviewers usually rate".
+:::
+
+::: {.g-col-12 .g-col-lg-7}
+```{r}
+#| label: fig-zip-ranking
+#| fig-cap: !expr 'paste0("ZIP ", best_zip$area, " has the highest average normalized score. Labels give the number of rated restaurants. The French Quarter and CBD ZIP codes (70112, 70116 and 70130) have the most restaurants but score below reviewers’ norms on average.")'
+zip_plot_data <- zcta_results |>
+  mutate(
+    lab = paste0(label, "  ", str_trunc(main_neighborhoods, 38)),
+    order_key = if_else(enough_data, avg_normalized, avg_normalized - 10),
+    lab = fct_reorder(lab, order_key),
+    status = case_when(!enough_data ~ "Too few rated restaurants",
+                       avg_normalized >= 0 ~ "Above reviewers' norm",
+                       TRUE ~ "Below reviewers' norm")
+  )
+
+p_rank <- ggplot(zip_plot_data, aes(y = lab, x = avg_normalized)) +
+  geom_col(aes(fill = status), width = 0.68) +
+  geom_vline(xintercept = 0, color = nola_ink, linewidth = 0.4) +
+  geom_text(aes(x = if_else(avg_normalized >= 0, avg_normalized + 0.008, avg_normalized - 0.008),
+                hjust = if_else(avg_normalized >= 0, 0, 1),
+                label = sprintf("%s (%d)", sgn(avg_normalized), rated_restaurants)),
+            size = 3.3, color = "#374151") +
+  scale_fill_manual(values = c("Above reviewers' norm" = nola_green,
+                               "Below reviewers' norm" = "#b5452b",
+                               "Too few rated restaurants" = nola_grey),
+                    name = NULL) +
+  scale_x_continuous(expand = expansion(mult = 0.18)) +
+  labs(title = "Average normalized score by ZIP code",
+       subtitle = sprintf("Mean over each ZIP code's open restaurants with %d+ eligible reviews · (number of rated restaurants)",
+                          min_eligible_reviews),
+       x = "Average normalized score (stars above or below reviewers' own mean)", y = NULL) +
+  theme_nola() +
+  theme(panel.grid.major.y = element_blank(), legend.position = "top")
+
+save_fig(p_rank, "fig_zip_ranking", width = 10, height = 7.5)
+```
+:::
+::::
+
+### What is inside ZIP `r best_zip$area`?
+
+ZIP `r best_zip$area` lies just downriver of the French Quarter. It covers the Bywater, St. Claude, St. Roch, Holy Cross, the Lower Ninth Ward and part of the Marigny, in a compact area about `r sprintf("%.1f", bz_shape$length_km)` km long and `r sprintf("%.1f", bz_shape$width_km)` km wide. Its rated restaurants are:
+
+```{r}
+#| label: tbl-best-zip
+#| tbl-cap: !expr 'paste0("Rated restaurants in ZIP ", best_zip$area, ", best first.")'
+best_zip_rated |>
+  transmute(Restaurant = name, Neighborhood = neighborhood, Category = category_group,
+            `Avg stars (all)` = round(average_stars_all_reviewers, 2),
+            `Avg normalized score` = sgn(average_normalized_score),
+            `Eligible reviews` = number_of_reviews_eligible_reviewers) |>
+  knitr::kable()
+```
+
+All `r nrow(best_zip_rated)` are in `r knitr::combine_words(sort(unique(best_zip_rated$neighborhood)))`, within `r sprintf("%.1f", bz_span_km)` km of each other, so a visitor can treat the ZIP code as one destination. The best ward at the same threshold is different: Ward `r best_ward$area` stretches about `r round(best_ward_km)` km, from the Bywater through New Orleans East.
+
+### Is the answer robust?
+
+The ranking depends on how much evidence a restaurant needs before it is rated. @tbl-robust repeats the whole area analysis at five different restaurant thresholds.
+
+```{r}
+#| label: tbl-robust
+#| tbl-cap: "Best and second-best ZIP code when the minimum number of eligible reviews per restaurant changes. Brackets give the average normalized score and the number of rated restaurants. The best ward is shown for comparison."
+area_robustness |>
+  transmute(`Min eligible reviews` = min_eligible_reviews,
+            `Best ZIP` = best_zip, `Runner-up ZIP` = second_zip,
+            `ZIP codes ranked` = usable_zips,
+            `Best ward (for comparison)` = best_ward) |>
+  knitr::kable()
+```
+
+ZIP `r best_zip$area` is the top ZIP code at `r wins_zip` of the 5 thresholds, and at least `r min(area_robustness$usable_zips)` ZIP codes can be compared at every threshold, so the 7-area requirement always holds. The best ward, by contrast, changes with the threshold (Wards `r knitr::combine_words(ward_winners)`).
+
+## Step 1 · Importing the data {#data}
+
+::: {.section-kicker}
+Deliverables 2 & 3 · Large JSON import and data management
+:::
+
+The Yelp Open Dataset comes as five JSON files with one record per line. Only two are needed: the business file, which describes each place, and the review file, which holds every star rating. Reviewer activity can be computed from the reviews themselves, so the 3.4 GB user file is not used.
+
+```{r}
+#| label: tbl-raw-files
+#| tbl-cap: "Raw Yelp files after extraction. They stay on my computer only (.gitignore) and are never committed to GitHub."
+raw_files |>
+  transmute(File = file, Size = gb(bytes), `Used?` = used) |>
+  knitr::kable()
+```
+
+### Large-data management
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-6}
+**The problems**
+
+- **Size on disk.** The extracted JSON totals `r gb(sum(raw_files$bytes))`. My laptop had about 49 GB free, so the raw files plus any intermediate copies had to be managed carefully.
+- **Memory.** The review file alone is `r gb(raw_files$bytes[2])` and `r fmt(import_log$review_lines_scanned)` lines. Reading it whole with `stream_in()` would hold all `r fmt(import_log$review_lines_scanned)` reviews, full text included, in memory at once, before a single non-New Orleans review could be thrown away.
+- **Time.** Parsing millions of JSON records is slow. Repeating it every time the report renders would make the project impractical.
+- **GitHub.** GitHub rejects files over 100 MB, and Yelp's license does not allow redistributing the dataset.
+:::
+
+::: {.g-col-12 .g-col-md-6}
+**The solutions**
+
+- **Read in chunks.** `R/import.R` reads the review file `r fmt(import_log$chunk_size)` lines at a time with `readLines()`. A fast regular expression pulls the `business_id` out of each line, and **only lines for New Orleans restaurants are parsed as JSON**. Memory stays flat: peak use was about **1.1 GB** for the whole run.
+- **Keep only needed columns.** Review **text is dropped immediately** because nothing in the analysis uses it, and it is most of the file. The same goes for the `useful`, `funny` and `cool` votes.
+- **Import once, save compressed.** The final timed run took `r round((import_log$business_seconds + import_log$review_seconds) / 60, 1)` minutes, and the results were saved as xz-compressed `.rds` files. The report only reads those, so it renders in seconds.
+- **No raw data on GitHub.** `yelp_dataset/` is listed in `.gitignore`. Anyone reproducing the project downloads the data from Yelp (see [Reproducing](#reproduce)).
+:::
+::::
+
+### What it was like in practice
+
+- **Downloading.** Getting the full dataset from Yelp took about 2–3 minutes.
+- **Extracting.** Unzipping the files took only about a minute.
+- **The first filtering run.** Filtering the data down to New Orleans restaurants took about 10 minutes the first time. Almost all of that goes to scanning the review file: in the final timed run, the business file took `r round(import_log$business_seconds)` seconds and the review file `r round(import_log$review_seconds / 60, 1)` minutes.
+- **After that, much smoother.** The filtered results are saved as `.rds` files, so every later step (exploring, re-running the analysis, rendering this report) loads `r mb(sum(import_log$out_sizes))` in seconds instead of re-reading `r gb(raw_files$bytes[2])` of JSON.
+
+```{r}
+#| label: tbl-outputs
+#| tbl-cap: "What the import keeps. No ratings, review-count or category filters are applied at this stage: those are analysis decisions made later, after looking at the data."
+tibble(
+  File = c("business_new_orleans.rds", "reviews_new_orleans.rds",
+           "selected_restaurants.rds"),
+  Contents = c("All New Orleans restaurants (every category)",
+               "Every review of those restaurants (no text)",
+               "Convenience copy of the Seafood / Cajun/Creole / Southern group"),
+  Rows = fmt(c(import_log$business_rows_kept, import_log$review_rows_kept,
+               nrow(selected_restaurants))),
+  Size = c(mb(import_log$out_sizes),
+           mb(file.size("data/new_orleans/selected_restaurants.rds")))
+) |>
+  knitr::kable()
+```
+
+The saved files take up `r mb(sum(import_log$out_sizes))`, against `r gb(sum(raw_files$bytes[1:2]))` of raw input. That is a `r fmt(round(sum(raw_files$bytes[1:2]) / sum(import_log$out_sizes)))`× reduction, and it keeps *all* New Orleans restaurants and *all* of their reviews. Saving every restaurant rather than only the three categories matters for three reasons:
+
+- the category analysis below needs the full set;
+- the category group could change without re-importing;
+- the group can be compared with the rest of the city.
+
+::: {.callout-note collapse="true" icon="false" title="Show the full import script (R/import.R)"}
+
+```{r}
+#| label: import-code
+#| eval: false
+#| echo: true
+#| code-fold: false
+#| file: R/import.R
+```
+:::
+
+## Step 2 · Defining a "New Orleans restaurant" {#define}
+
+::: {.section-kicker}
+Cleaning and the official boundary (Census spatial join)
+:::
+
+**Restaurant.** A business counts as a restaurant if its comma-separated `categories` field contains the label `Restaurants`. Cafés, bakeries and markets without that label are not included.
+
+**New Orleans.** Yelp's `city` field is typed in by business owners, so it is messy. I squished whitespace and title-cased it before matching, which makes `NEW ORLEANS` the same as `New Orleans`. Neighborhood names used as a city (Algiers, Bywater, Gentilly, French Quarter) were also accepted. The import keeps a restaurant if **either** its cleaned label is a New Orleans variant **or** its coordinates fall inside Orleans Parish, which has exactly the same borders as the city.
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-city-variants
+#| tbl-cap: "Raw city labels among the saved restaurants, and the cleaned value."
+city_variants |>
+  rename(`Raw city` = city_raw, `Cleaned city` = city, Restaurants = restaurants) |>
+  knitr::kable(format.args = list(big.mark = ","))
+```
+:::
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-place-check
+#| tbl-cap: "Yelp city label compared with the Census place the point actually falls in (spatial join with tigris::places, 2024)."
+place_check |>
+  mutate(place_name = coalesce(place_name, "(no Census place)")) |>
+  rename(`Yelp city` = city, `Census place` = place_name, Restaurants = restaurants) |>
+  knitr::kable(format.args = list(big.mark = ","))
+```
+:::
+::::
+
+**Investigating the mismatches.** `r sum(place_check$restaurants[place_check$city == "New Orleans" & place_check$place_name != "New Orleans"], na.rm = TRUE)` restaurants say "New Orleans" but sit in Elmwood, Jefferson, Harahan, Metairie or other Jefferson and St. Bernard Parish suburbs. The points are not wrong: these suburbs share New Orleans postal addresses, so their owners write "New Orleans". Because the question is about the city, **the analysis keeps only restaurants inside the official Census place boundary of New Orleans**, leaving `r fmt(nrow(new_orleans_restaurants))` of `r fmt(nrow(business))`.
+
+```{r}
+#| label: city-labels
+#| eval: false
+```
+
+```{r}
+#| label: fig-city-map
+#| fig-cap: "Every saved restaurant. The dark outline is the official Census place boundary of New Orleans (it includes water). Coloured points fall inside it; black crosses are labelled \"New Orleans\" on Yelp but sit in neighbouring parishes, so they are excluded. Three quarters of restaurants have between 3.5 and 4.5 stars, so raw stars alone separate restaurants poorly."
+outside <- restaurants_with_place |> filter(place_name != "New Orleans" | is.na(place_name))
+city_box <- st_bbox(st_buffer(st_union(restaurants_with_place), 1500))
+
+p_city <- ggplot() +
+  geom_sf(data = new_orleans_boundary, fill = "#f1ede4", color = nola_ink, linewidth = 0.5) +
+  geom_sf(data = zctas_city, fill = NA, color = "#d6cfc2", linewidth = 0.25) +
+  geom_sf(data = new_orleans_restaurants, aes(color = stars), alpha = 0.7, size = 1.3) +
+  geom_sf(data = outside, shape = 4, color = nola_ink, size = 1.8, stroke = 0.7) +
+  scale_color_viridis_c(option = "C", limits = c(1, 5), end = 0.92,
+                        name = "Yelp business stars") +
+  coord_sf(xlim = city_box[c("xmin", "xmax")], ylim = city_box[c("ymin", "ymax")],
+           expand = FALSE) +
+  labs(title = "Yelp restaurants located within New Orleans",
+       subtitle = sprintf("%s restaurants inside the Census place boundary · %d labelled New Orleans but outside (x)",
+                          fmt(nrow(new_orleans_restaurants)), nrow(outside))) +
+  theme_nola_map() +
+  theme(legend.key.width = unit(1.6, "cm"),
+        panel.background = element_rect(fill = "#fbfaf7", color = NA))
+
+save_fig(p_city, "fig_city_map", width = 10, height = 7)
+```
+
+## Step 3 · Choosing the categories {#categories}
+
+::: {.section-kicker}
+Deliverables 4 & 5 · Category counts, co-occurrence and the inclusion rule
+:::
+
+Every restaurant has several comma-separated categories. Splitting them gives one row per restaurant and category, so they can be counted and paired.
+
+```{r}
+#| label: categories
+#| eval: false
+```
+
+:::: {.grid}
+::: {.g-col-12 .g-col-lg-7}
+```{r}
+#| label: fig-categories
+#| fig-cap: "The most common food categories among New Orleans restaurants. Cajun/Creole is the single most common cuisine label in the city and Seafood is close behind. Labels describing a venue type (Bars, Nightlife, Event Planning) are left out."
+cat_plot <- category_counts |>
+  filter(!category %in% non_cuisine_labels) |>
+  slice_max(restaurants, n = 22) |>
+  mutate(highlight = if_else(category %in% selected_categories, category, "Other"),
+         category = fct_reorder(category, restaurants))
+
+p_cat <- ggplot(cat_plot, aes(restaurants, category, fill = highlight)) +
+  geom_col(width = 0.72) +
+  geom_text(aes(label = restaurants), hjust = -0.15, size = 3.3, color = "#374151") +
+  scale_fill_manual(values = c(nola_colors, Other = nola_grey), guide = "none") +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.1))) +
+  labs(title = "Most common food categories in New Orleans",
+       subtitle = sprintf("Number of restaurants (of %s) carrying each Yelp category",
+                          fmt(n_city_restaurants)),
+       x = "Restaurants", y = NULL) +
+  theme_nola() +
+  theme(panel.grid.major.y = element_blank())
+
+save_fig(p_cat, "fig_category_counts", width = 8.5, height = 7)
+```
+:::
+::: {.g-col-12 .g-col-lg-5}
+**Why these three belong together.** Seafood, Cajun/Creole and Southern are the three pillars of the New Orleans table: gumbo, étouffée, po'boys, boiled crawfish, shrimp and grits, fried catfish. They are *the food people travel to New Orleans to eat*, which makes them a natural group for a visitor's question.
+
+They were not picked for being common. "Breakfast & Brunch" and "Sandwiches" are more common than Southern but are not a cuisine. The data supports the grouping in @fig-cooccurrence and @tbl-pairs: these categories appear **on the same restaurants far more often than chance**.
+:::
+::::
+
+```{r}
+#| label: fig-cooccurrence
+#| fig-cap: "Categories that most often appear on the same restaurant as Seafood (left) and Cajun/Creole (right). Each is the other's #1 partner, and Southern (gold) is among the top partners of both."
+co_plot <- function(focus_cat) {
+  d <- co_occurrence |>
+    filter(focus == focus_cat) |>
+    slice_max(restaurants, n = 10, with_ties = FALSE) |>
+    mutate(highlight = if_else(category %in% selected_categories, category, "Other"),
+           category = fct_reorder(category, share_of_focus))
+  ggplot(d, aes(share_of_focus, category, fill = highlight)) +
+    geom_col(width = 0.7) +
+    geom_text(aes(label = percent(share_of_focus, 1)), hjust = -0.15, size = 3.2) +
+    scale_fill_manual(values = c(nola_colors, Other = nola_grey), guide = "none") +
+    scale_x_continuous(labels = percent, expand = expansion(mult = c(0, 0.15))) +
+    labs(title = paste("Also tagged on", focus_cat, "restaurants"),
+         x = paste("Share of", focus_cat, "restaurants"), y = NULL) +
+    theme_nola(11) +
+    theme(panel.grid.major.y = element_blank())
+}
+p_co <- co_plot("Seafood") + co_plot("Cajun/Creole") +
+  plot_annotation(
+    title = "Seafood, Cajun/Creole and Southern travel together",
+    subtitle = "Top 10 food categories appearing alongside each focus category",
+    theme = theme_nola()
+  )
+
+save_fig(p_co, "fig_cooccurrence", width = 12, height = 5.5)
+```
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-7}
+```{r}
+#| label: tbl-pairs
+#| tbl-cap: "Pairs among the three categories. Lift above 1 means the pair occurs together more often than if categories were assigned at random; all three pairs are about 2 to 2.7 times more common than chance."
+pair_stats |>
+  transmute(Pair = pair, `Restaurants with both` = both,
+            `Share of 1st` = pct(share_of_a), `Share of 2nd` = pct(share_of_b),
+            Jaccard = round(jaccard, 2), Lift = round(lift, 2)) |>
+  knitr::kable()
+```
+:::
+::: {.g-col-12 .g-col-md-5}
+```{r}
+#| label: tbl-combos
+#| tbl-cap: "How restaurants combine the three categories."
+combo_counts |>
+  mutate(across(c(Seafood, `Cajun/Creole`, Southern), \(x) if_else(x, "✓", ""))) |>
+  rename(Restaurants = restaurants) |>
+  knitr::kable(align = "cccr")
+```
+:::
+::::
+
+### Inclusion rule
+
+> A restaurant is included if it carries **at least one** of Seafood, Cajun/Creole or Southern, **and** it is not a festival, cooking school or tour that happens to have a food category.
+
+Requiring two or three categories would cut the group to `r sum(combo_counts$restaurants[rowSums(combo_counts[, 1:3]) >= 2])` restaurants. That would leave out single-category places that are clearly part of the theme, such as dedicated seafood houses. The `r nrow(excluded_non_dining)` excluded non-dining businesses are listed below.
+
+```{r}
+#| label: inclusion-rule
+#| eval: false
+```
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-excluded
+#| tbl-cap: "Businesses removed by the non-dining rule."
+excluded_non_dining |>
+  transmute(Business = name, `Yelp reviews` = review_count) |>
+  knitr::kable()
+```
+:::
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-areas-evidence
+#| tbl-cap: "Evidence for deliverable 5: the group has far more than 10 restaurants in far more than 7 areas under both systems."
+pts <- st_drop_geometry(selected_points)
+tibble(
+  System = c("ZIP code (ZCTA)", "Ward"),
+  `Qualifying restaurants` = n_selected,
+  `Areas with ≥ 1` = c(n_distinct(na.omit(pts$zcta)), n_distinct(na.omit(pts$ward))),
+  `Areas with ≥ 10` = c(sum(table(pts$zcta) >= 10), sum(table(pts$ward) >= 10))
+) |>
+  knitr::kable()
+```
+:::
+::::
+
+**Context.** The group is a large slice of the city's dining scene, and a slightly better-reviewed one:
+
+```{r}
+#| label: tbl-context
+#| tbl-cap: "The category group compared with every other New Orleans restaurant."
+city_context |>
+  transmute(Group = group, Restaurants = restaurants,
+            `Avg Yelp stars` = round(avg_stars, 2),
+            `Median reviews per restaurant` = median_reviews,
+            `Share still open` = pct(share_open)) |>
+  knitr::kable()
+```
+
+## Step 4 · Joining businesses to reviews {#reviews}
+
+The review file was already filtered to New Orleans restaurants during import. Here it is filtered again with a `semi_join()` on `business_id`, down to the `r fmt(n_selected)` selected restaurants, **before** any further work. That way no unrelated reviews are carried along. One business has many reviews: a one-to-many join.
+
+```{r}
+#| label: join-reviews
+#| eval: false
+```
+
+That leaves **`r fmt(nrow(category_reviews))` reviews** by **`r fmt(n_distinct(category_reviews$user_id))` different reviewers**, written between `r year(min(category_reviews$review_date))` and `r format(last_review, "%B %Y")`. Every one of the `r fmt(n_selected)` restaurants has at least one review.
+
+## Step 5 · Ratings from all reviewers vs. selected reviewers {#ratings}
+
+::: {.section-kicker}
+Deliverable 7 · The normalized reviewer score (mean baseline)
+:::
+
+### All reviewers
+
+The ordinary approach is to average every review a restaurant received.
+
+```{r}
+#| label: all-reviewers
+#| eval: false
+```
+
+### Selecting reviewers with enough activity
+
+A reviewer's "usual rating" can only be estimated if they have written several reviews in the group. @tbl-thresholds shows what each threshold keeps.
+
+```{r}
+#| label: tbl-thresholds
+#| tbl-cap: "Reviewers kept at different minimum-activity thresholds (reviews within the category group)."
+threshold_table |>
+  transmute(`Min reviews in group` = min_reviews,
+            `Reviewers kept` = fmt(reviewers_kept), `% of reviewers` = pct(pct_reviewers, 0.1),
+            `Reviews they wrote` = fmt(reviews_covered), `% of reviews` = pct(pct_reviews, 0.1)) |>
+  knitr::kable(align = "rrrrr")
+```
+
+```{r}
+#| label: reviewer-activity
+#| eval: false
+```
+
+**I use `r min_reviewer_reviews` reviews.** Most reviewers wrote only one or two reviews in the group. Someone with one review has a baseline equal to that review, so their normalized score is always exactly 0 and tells us nothing. At `r min_reviewer_reviews`+ reviews:
+
+- **`r fmt(nrow(eligible_reviewers))` reviewers** are kept, only `r pct(threshold_table$pct_reviewers[threshold_table$min_reviews == min_reviewer_reviews], 0.1)` of all reviewers;
+- they wrote `r pct(threshold_table$pct_reviews[threshold_table$min_reviews == min_reviewer_reviews], 0.1)` of all reviews, `r fmt(nrow(eligible_adjusted_reviews))` in total;
+- a baseline from 5+ reviews is a real average rather than a single opinion.
+
+Raising the threshold to 10 would leave only `r fmt(threshold_table$reviewers_kept[threshold_table$min_reviews == 10])` reviewers, and many restaurants would then have too few eligible reviews to rank.
+
+### Normalizing each reviewer's scores
+
+Raw Yelp stars mix two things: **how good the restaurant is** and **how generous the reviewer is**. A 4-star review from someone who usually gives 5s is a mild complaint; a 4-star review from someone who usually gives 2s is high praise. The normalized score separates the two:
+
+$$\text{normalized score} = \text{stars given} - \text{that reviewer's average stars across the category group}$$
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-example
+#| tbl-cap: "A worked example: three reviewers rate Restaurant A."
+tibble(Reviewer = c("Generous Gina", "Tough Tom", "Average Alex"),
+       `Their usual rating` = c(4.8, 2.5, 3.8),
+       `Stars given to A` = c(5, 4, 4)) |>
+  mutate(`Normalized score` = sgn(`Stars given to A` - `Their usual rating`, 1)) |>
+  knitr::kable()
+```
+:::
+::: {.g-col-12 .g-col-md-6}
+Restaurant A's raw average is 4.33 stars. Its normalized score is (0.2 + 1.5 + 0.2) ÷ 3 ≈ **+0.63**: reviewers liked it noticeably more than they usually like places in this group.
+
+- **Positive** means reviewers rated it above their own norm, so it impressed people.
+- **About zero** means it got about what those reviewers usually give.
+- **Negative** means it was rated below their norm, even if the raw stars look fine.
+
+This is **not a new star rating**. It is centred on 0 and measures how far a rating departs from the reviewer's usual behaviour.
+:::
+::::
+
+**Why the mean rather than the median baseline?** Yelp stars are whole numbers, so a median baseline is lumpy:
+
+- `r pct(median_whole_share)` of eligible reviewers have a whole-number median, and `r pct(median_at_4_or_5)` have a median of exactly 4 or 5;
+- there are only **`r median_distinct` different median baselines**, against `r mean_distinct` different mean baselines;
+- with the median, `r pct(share_zero_median)` of all eligible reviews get a normalized score of exactly 0, against `r pct(share_zero_mean, 0.1)` with the mean.
+
+A score that is 0 for half the reviews cannot tell restaurants apart. The mean uses every review a person wrote, so it separates a 4.2-average reviewer from a 4.8-average one. The cost is that one unusual review can shift it, but with at least `r min_reviewer_reviews` reviews per reviewer that effect is small.
+
+```{r}
+#| label: normalize
+#| eval: false
+```
+
+```{r}
+#| label: restaurant-summary
+#| eval: false
+```
+
+### Comparing raw and reviewer-adjusted results
+
+```{r}
+#| label: fig-raw-vs-adjusted
+#| fig-cap: "Restaurants above the zero line impressed experienced reviewers more than those reviewers' usual standard; restaurants below it disappointed them, even when the raw stars look fine. The top 10 (red) sit at the top-right, but the two scores do not agree perfectly, and the gaps are where normalization changes the ranking."
+movers <- bind_rows(
+  ranked_restaurants |> slice_max(rank_change, n = 3),
+  ranked_restaurants |> slice_min(rank_change, n = 3)
+)
+lab_data <- bind_rows(top10, movers) |> distinct(business_id, .keep_all = TRUE)
+
+p_scatter <- ggplot(ranked_restaurants,
+                    aes(average_stars_all_reviewers, average_normalized_score)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_point(aes(size = number_of_reviews_all_reviewers,
+                 fill = business_id %in% top10$business_id),
+             shape = 21, color = "white", alpha = 0.75, stroke = 0.3) +
+  geom_text_repel(data = lab_data, aes(label = name), size = 3, seed = 7,
+                  min.segment.length = 0, box.padding = 0.4, max.overlaps = Inf,
+                  color = "#374151") +
+  scale_fill_manual(values = c(`TRUE` = "#b5452b", `FALSE` = nola_green),
+                    labels = c(`TRUE` = "Top 10", `FALSE` = "Other ranked restaurants"),
+                    name = NULL) +
+  scale_size_area(max_size = 9, breaks = c(100, 500, 2000), name = "Reviews (all)") +
+  labs(title = "Raw restaurant ratings compared with reviewer-adjusted scores",
+       subtitle = sprintf("%d open restaurants with %d+ eligible reviews", nrow(ranked_restaurants), min_eligible_reviews),
+       x = "Average stars from all reviewers",
+       y = "Average normalized score (stars above reviewers' own average)") +
+  guides(fill = guide_legend(override.aes = list(size = 4)),
+         size = guide_legend(override.aes = list(fill = nola_green, color = nola_green))) +
+  theme_nola()
+
+save_fig(p_scatter, "fig_raw_vs_adjusted", width = 11, height = 7.5)
+```
+
+The two approaches agree on the broad picture: `r top10_overlap_raw` of the 10 restaurants with the highest raw averages are also in the adjusted top 10. The differences are informative:
+
+```{r}
+#| label: tbl-movers
+#| tbl-cap: "Restaurants whose rank changes the most after normalization (positive = moves up). Ranks are among the ranked restaurants."
+movers |>
+  arrange(desc(rank_change)) |>
+  transmute(Restaurant = name, Neighborhood = neighborhood,
+            `Avg stars (all)` = round(average_stars_all_reviewers, 2),
+            `Raw rank` = rank_raw, `Adjusted rank` = rank_adjusted,
+            `Places moved` = sprintf("%+d", rank_change),
+            `Eligible reviews` = number_of_reviews_eligible_reviewers) |>
+  knitr::kable()
+```
+
+- **Moving up** are old-line Creole dining rooms: Arnaud's (raw rank `r mv_up1$rank_raw` → `r mv_up1$rank_adjusted`) and Galatoire's (`r mv_up2$rank_raw` → `r mv_up2$rank_adjusted`), along with Gautreau's (`r mv_up3$rank_raw` → `r mv_up3$rank_adjusted`). Their raw averages are dragged down by one-time visitors, but the experienced reviewers who eat at many restaurants rate them above their own norm. With `r mv_up1$number_of_reviews_eligible_reviewers` and `r mv_up2$number_of_reviews_eligible_reviewers` eligible reviews, this is a real **reviewer-behaviour** effect, not a small sample.
+- **Moving down** are places like Gallier Restaurant & Oyster Bar (`r mv_dn1$rank_raw` → `r mv_dn1$rank_adjusted`) and Marjie's Grill (`r mv_dn2$rank_raw` → `r mv_dn2$rank_adjusted`). Casual reviewers like them, but frequent reviewers rate them *below* what they usually give.
+- **Mr John's Steakhouse** rises from raw rank `r mrjohn$rank_raw` to the top 10. It has a modest raw average (`r sprintf("%.2f", mrjohn$average_stars_all_reviewers)`), but `r mrjohn$number_of_reviews_eligible_reviewers` experienced reviewers rate it well above their usual standard. (Yelp lists it under Seafood.)
+
+**How the thresholds change the top 10.** @tbl-sensitivity re-runs the ranking with different reviewer and restaurant thresholds.
+
+:::: {.grid}
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-sensitivity
+#| tbl-cap: "Changing the reviewer threshold (restaurant threshold fixed at 25)."
+reviewer_sensitivity |>
+  transmute(`Min reviewer reviews` = min_reviewer_reviews, `Restaurants ranked` = restaurants_ranked,
+            `Same as main top 10` = paste0(same_as_main_top10, "/10"), `#1` = number_one) |>
+  knitr::kable()
+```
+:::
+::: {.g-col-12 .g-col-md-6}
+```{r}
+#| label: tbl-sensitivity-restaurant
+#| tbl-cap: "Changing the restaurant threshold (reviewer threshold fixed at 5)."
+restaurant_sensitivity |>
+  transmute(`Min eligible reviews` = min_eligible_reviews, `Restaurants ranked` = restaurants_ranked,
+            `Same as main top 10` = paste0(same_as_main_top10, "/10"), `#1` = number_one) |>
+  knitr::kable()
+```
+:::
+::::
+
+With low thresholds, small restaurants with a handful of enthusiastic reviews jump to #1. Jaidyn's Wing Stop and Cafe Porche, for example, have fewer than 25 eligible reviews. That is a **small-sample** effect, not a real quality difference. From 25 eligible reviews upward the top 10 barely changes: it is identical at 25 and 30 and differs by one restaurant at 40.
+
+## How "best" is defined {#define-best}
+
+::: {.section-kicker}
+Thresholds chosen after looking at the data
+:::
+
+:::: {.grid}
+::: {.g-col-12 .g-col-lg-7}
+```{r}
+#| label: fig-review-hist
+#| fig-cap: !expr 'paste0("Most open restaurants have only a few dozen reviews from experienced reviewers; a quarter have fewer than ", round(quantile(restaurant_summary$number_of_reviews_eligible_reviewers[restaurant_summary$is_open == 1], 0.25)), ". The dashed line marks the cutoff of ", min_eligible_reviews, " eligible reviews: restaurants to its left are not ranked, because their normalized score is too uncertain.")'
+hist_data <- restaurant_summary |> filter(is_open == 1)
+share_below <- mean(hist_data$number_of_reviews_eligible_reviewers < min_eligible_reviews)
+
+# bins are built on the log scale with one bin edge exactly at the cutoff
+plog <- pseudo_log_trans(base = 10)
+cut_t <- plog$transform(min_eligible_reviews - 0.5)
+bin_w <- (plog$transform(max(hist_data$number_of_reviews_eligible_reviewers)) - 0) / 26
+
+p_hist <- ggplot(hist_data, aes(number_of_reviews_eligible_reviewers)) +
+  geom_histogram(aes(fill = after_stat(x) > min_eligible_reviews - 0.5),
+                 binwidth = bin_w, boundary = cut_t, color = "white") +
+  geom_vline(xintercept = min_eligible_reviews, linetype = 2, color = "#b5452b", linewidth = 0.8) +
+  annotate("label", x = 0, y = Inf, vjust = 1.2, hjust = 0,
+           label = sprintf("Cutoff: %d eligible reviews\n%s of open restaurants fall below",
+                           min_eligible_reviews, percent(share_below, 1)),
+           size = 3.3, color = "#b5452b", label.size = 0, fill = "white") +
+  scale_x_continuous(trans = pseudo_log_trans(base = 10),
+                     breaks = c(0, 1, 5, 10, 25, 50, 100, 250, 500)) +
+  scale_fill_manual(values = c(`TRUE` = nola_green, `FALSE` = nola_grey),
+                    labels = c(`TRUE` = "Ranked", `FALSE` = "Too few to rank"), name = NULL) +
+  labs(title = "Reviews from experienced reviewers per restaurant",
+       subtitle = sprintf("%d open Seafood, Cajun/Creole and Southern restaurants (log scale)", nrow(hist_data)),
+       x = sprintf("Reviews from reviewers with %d+ reviews in the group", min_reviewer_reviews),
+       y = "Restaurants") +
+  theme_nola()
+
+save_fig(p_hist, "fig_review_hist", width = 9.5, height = 5.8)
+```
+:::
+::: {.g-col-12 .g-col-lg-5}
+| Decision | Value | Why |
+|---|---|---|
+| Reviewer activity | `r min_reviewer_reviews`+ reviews in group | Baselines from 1–2 reviews are meaningless (@tbl-thresholds) |
+| Baseline | Mean | Median is lumpy (`r pct(share_zero_median)` zeros) |
+| Restaurant evidence | `r min_eligible_reviews`+ eligible reviews | Single normalized reviews vary with SD `r sprintf("%.2f", normalized_sd)`, so about `r round(reviews_for_se_0.2)` reviews give a standard error of ±0.2 stars, small enough to separate the top restaurants. The top 10 stabilises here (@tbl-sensitivity-restaurant) |
+| Open only | `is_open == 1` | A visitor cannot eat at a closed restaurant |
+| Ranking | Average normalized score | How much experienced reviewers beat their own norm |
+| Area ranking | Average normalized score of the area's rated restaurants, `r min_area_restaurants`+ rated restaurants | Simple and on the same scale as the restaurant ranking; the size minimum keeps 2–3 restaurants from deciding an area |
+:::
+::::
+
+```{r}
+#| label: define-best
+#| eval: false
+```
+
+```{r}
+#| label: threshold-sensitivity
+#| eval: false
+```
+
+## Step 6 · ZIP codes vs. wards {#geography}
+
+::: {.section-kicker}
+Deliverable 6 · Comparing two geographic systems
+:::
+
+**The two systems:**
+
+- **ZIP codes.** Census ZIP Code Tabulation Areas (ZCTAs, 2020) via `tigris`. These approximate the ZIP codes on every restaurant's address. I kept the `r nrow(zctas_city)` ZCTAs that lie at least `r pct(min_zcta_city_share)` inside the city.
+- **Wards.** The City of New Orleans' 17 wards (data.nola.gov dataset `d4y8-p3zu`). Most of the lines of Wards 1–11 date from 1852, when the city's three municipalities were reunited. Wards 12–15 were added in 1870 and Wards 16–17 in 1874, as the city absorbed Jefferson City, Algiers and Carrollton. Nobody has been elected by ward since 1912; today the wards mainly serve as the base for voting precincts.
+
+Each restaurant point was assigned to an area in each system with `st_join(..., join = st_within)`. Neighborhood names come from the City's Neighborhood Statistical Areas and are used **only as labels**, so that "ZIP 70117" can be described in words.
+
+```{r}
+#| label: boundaries
+#| eval: false
+```
+
+```{r}
+#| label: spatial-join
+#| eval: false
+```
+
+```{r}
+#| label: fig-zip-vs-ward
+#| fig-cap: !expr 'paste0("The same restaurants counted two ways, on the same colour scale. ZIP codes are compact blocks. Wards are long, narrow strips running back from the Mississippi River, so one ward can join the riverfront with neighborhoods several kilometres inland. ZIP ", biggest_zip$area, " is the busiest area in either system, with ", biggest_zip$restaurants, " restaurants.")'
+count_limits <- c(0, max(ward_map$restaurants, zcta_map$restaurants))
+
+# Crop the uninhabited eastern wetlands so the dense core is readable
+core_box <- st_bbox(c(xmin = -90.14, ymin = 29.86, xmax = -89.90, ymax = 30.07),
+                    crs = st_crs(4326)) |>
+  st_as_sfc() |>
+  st_transform(analysis_crs)
+crop_core <- function(d) {
+  st_agr(d) <- "constant"
+  st_intersection(d, core_box)
+}
+
+count_map <- function(d, title, label_fun) {
+  d <- crop_core(d)
+  # skip labels for single-building ZCTAs (70139, 70163) that would overlap
+  labs_pts <- st_point_on_surface(d) |> mutate(lab = label_fun(area)) |>
+    filter(as.numeric(st_area(d)) > 5e5)
+  ggplot(d) +
+    geom_sf(aes(fill = restaurants), color = "white", linewidth = 0.35) +
+    geom_sf_text(data = labs_pts, aes(label = lab,
+                                      color = restaurants > count_limits[2] * 0.35),
+                 size = 2.9, fontface = "bold", show.legend = FALSE) +
+    scale_color_manual(values = c(`TRUE` = "white", `FALSE` = nola_ink)) +
+    scale_fill_gradient(low = "#eef4f3", high = "#10302f", limits = count_limits,
+                        trans = "sqrt", breaks = c(5, 25, 50, 100, 200),
+                        name = "Seafood, Cajun/Creole & Southern restaurants") +
+    labs(title = title) +
+    theme_nola_map(11) +
+    theme(legend.key.width = unit(2, "cm"))
+}
+
+p_geo <- count_map(zcta_map, sprintf("ZIP codes / ZCTAs (%d areas)", nrow(zcta_map)), \(a) str_sub(a, 3)) +
+  count_map(ward_map, sprintf("Wards (%d areas)", nrow(ward_map)), \(a) a) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    title = "Where the restaurants are: ZIP codes vs. wards",
+    subtitle = "The last three digits of each ZIP code and the ward numbers are printed on the map · eastern wetlands cropped",
+    theme = theme_nola()
+  ) &
+  theme(legend.position = "bottom")
+
+save_fig(p_geo, "fig_zip_vs_ward", width = 13, height = 7)
+```
+
+**Shape.** For each area I measured its length ÷ width, using the smallest rectangle that fits around it (1 is a square). The median ZIP code is `r sprintf("%.1f", median(zip_shape$elongation))` times as long as it is wide, and only `r sum(zip_shape$elongation > 2)` of `r nrow(zip_shape)` ZIP codes are more than twice as long as wide. The median ward is `r sprintf("%.1f", median(ward_shape$elongation))` times as long as it is wide, and `r sum(ward_shape$elongation > 2)` of `r nrow(ward_shape)` wards are more than twice as long as wide.
+
+```{r}
+#| label: tbl-geo-compare
+#| tbl-cap: "Comparing the two geographic systems. 'Rated' restaurants are open with 25+ eligible reviews; an area is comparable with 8+ rated restaurants. Length ÷ width uses the smallest rectangle around each area."
+geo_comparison |>
+  mutate(across(c(`Largest area share`, `Rated restaurants in those`), pct),
+         `Median length ÷ width` = sprintf("%.1f", `Median length ÷ width`),
+         `Best area avg normalized score` = sgn(`Best area avg normalized score`),
+         `Average business stars` = round(`Average business stars`, 2)) |>
+  rename(`Areas with 8+ rated` = `Areas with ≥ min rated`,
+         `Share of rated in comparable areas` = `Rated restaurants in those`) |>
+  pivot_longer(-`Geographic system`, values_transform = as.character) |>
+  pivot_wider(names_from = `Geographic system`, values_from = value) |>
+  rename(Measure = name) |>
+  knitr::kable(align = "lrr")
+```
+
+```{r}
+#| label: fig-score-maps
+#| fig-cap: !expr 'paste0("Each system’s answer: the average normalized score of rated restaurants in every area with enough of them (white = too few to judge), on the same colour scale. ZIP ", best_zip$area, " (Bywater, Marigny, St. Roch) is the high point among ZIP codes. The ward map spreads that signal along long strips: Ward ", best_ward$area, " is coloured as one area from the Bywater to New Orleans East.")'
+score_limit <- max(abs(c(usable_ward$avg_normalized, usable_zip$avg_normalized)))
+score_map <- function(d, results, title, label_fun) {
+  d <- d |> left_join(results |> select(area, avg_normalized, enough_data), by = "area") |>
+    mutate(fill_value = if_else(coalesce(enough_data, FALSE), avg_normalized, NA_real_)) |>
+    crop_core()
+  labs_pts <- st_point_on_surface(d) |> mutate(lab = label_fun(area)) |>
+    filter(as.numeric(st_area(d)) > 5e5)
+  ggplot(d) +
+    geom_sf(aes(fill = fill_value), color = "#a8a196", linewidth = 0.3) +
+    geom_sf_text(data = labs_pts, aes(label = lab), size = 2.9, fontface = "bold",
+                 color = nola_ink) +
+    scale_fill_gradient2(low = "#b5452b", mid = "#fbf3dc", high = "#1d4d4f",
+                         midpoint = 0, limits = c(-score_limit, score_limit),
+                         labels = \(x) sgn(x), na.value = "white",
+                         name = "Average normalized score") +
+    labs(title = title) +
+    theme_nola_map(11) +
+    theme(legend.key.width = unit(2, "cm"))
+}
+p_score <- score_map(zcta_map, zcta_results, sprintf("ZIP codes / ZCTAs (%d comparable)", nrow(usable_zip)), \(a) str_sub(a, 3)) +
+  score_map(ward_map, ward_results, sprintf("Wards (%d comparable)", nrow(usable_ward)), \(a) a) +
+  plot_layout(guides = "collect") +
+  plot_annotation(title = "Where the restaurants score best",
+                  subtitle = "Average normalized score of rated restaurants; green = above reviewers' norms, red = below, white = too few rated restaurants; same scale on both maps",
+                  theme = theme_nola()) &
+  theme(legend.position = "bottom")
+
+save_fig(p_score, "fig_score_maps", width = 13, height = 7)
+```
+
+### Decision: ZIP codes
+
+| Criterion | ZIP codes | Wards |
+|---|---|---|
+| Meets the 7-area requirement | **Yes: `r zip_row$"Areas with ≥ min rated"` comparable areas, and at least `r min(area_robustness$usable_zips)` at every threshold** | Yes: `r ward_row$"Areas with ≥ min rated"` comparable areas |
+| Relevance to today's city | **Part of every address; stored in Yelp's own `postal_code` field and used by map apps and Census data** | Most lines drawn in 1852–1874; used today mainly to number voting precincts |
+| Shape | **Compact blocks: median length ÷ width `r sprintf("%.1f", zip_row$"Median length ÷ width")`** | Long, narrow strips: median `r sprintf("%.1f", ward_row$"Median length ÷ width")`; Ward 9 stretches about `r round(ward_shape$length_km[ward_shape$area == "9"])` km |
+| Same best area at every threshold | **Yes: ZIP `r best_zip$area` at `r wins_zip` of 5** | No: Wards `r knitr::combine_words(ward_winners)` |
+| Too large / too small | ZIP `r biggest_zip$area` holds `r pct(zip_row$"Largest area share")` of the restaurants; 70129 (eastern wetlands) has 2 | Ward 9 runs from the Bywater through New Orleans East; Wards 15 and 16 have very few restaurants |
+| Unmatched points | `r zip_row$"Unmatched restaurants"` | `r ward_row$"Unmatched restaurants"` (lakefront marina, outside ward polygons) |
+| Understandable to a visitor | Very familiar | Ward numbers are less familiar to visitors |
+| Documented | U.S. Census TIGER/Line | City of New Orleans open data |
+
+**ZIP codes are the better system for this question, for three reasons.**
+
+1. **They meet the 7-area requirement.** The group's restaurants fall in `r n_zcta_with_selected` ZIP codes, and `r zip_row$"Areas with ≥ min rated"` of them have the `r min_area_restaurants`+ rated restaurants needed for a fair average. The comparison covers at least 7 areas at every review threshold tested (@tbl-robust).
+2. **They match today's New Orleans.** A ZIP code is part of every restaurant's address. It is stored in Yelp's own data and used by map apps, delivery services and the Census Bureau, so a visitor can act on "ZIP `r best_zip$area`" directly. Most ward lines were drawn between 1852 and 1874 for a 19th-century city government, and today they mainly number the voting precincts.
+3. **Their shape fits the question.** ZIP codes are compact blocks, so the restaurants in one ZIP code are close together and its average describes one part of town. Wards are long, narrow strips, so one ward's average can mix places several kilometres apart: Ward 9 alone stretches about `r round(ward_shape$length_km[ward_shape$area == "9"])` km from the Bywater through New Orleans East.
+
+The trade-off is that wards give more comparable areas (`r ward_row$"Areas with ≥ min rated"` against `r zip_row$"Areas with ≥ min rated"`) and split the downtown core more finely: ZIP `r biggest_zip$area` holds `r pct(zip_row$"Largest area share")` of the group's restaurants, lumping part of the French Quarter, the CBD and the Warehouse District together. The choice was **not** made because ZIP codes give a higher rating: average business stars are nearly identical under both systems (`r sprintf("%.2f", zip_row$"Average business stars")` vs. `r sprintf("%.2f", ward_row$"Average business stars")`).
+
+```{r}
+#| label: areas
+#| eval: false
+```
+
+```{r}
+#| label: geo-compare
+#| eval: false
+```
+
+## Conclusions {#conclusions}
+
+::: {.answer-grid}
+::: {.answer .gold}
+::: {.answer-label}
+Where to eat
+:::
+Start with **`r paste(top10$name[1:3], collapse = ", ")`**. All three are rated far above experienced reviewers' usual standard. The full top 10 spans `r n_distinct(top10$zcta)` ZIP codes, from Uptown to New Orleans East.
+:::
+::: {.answer}
+::: {.answer-label}
+Where to wander
+:::
+**ZIP `r best_zip$area`** (Bywater, Marigny, St. Roch) has the highest average score (`r sgn(best_zip$avg_normalized)` across `r best_zip$rated_restaurants` rated restaurants) and is the top ZIP code at `r wins_zip` of 5 thresholds. ZIP `r second_zip$area` is next. The French Quarter and CBD ZIP codes have the most choice but score **below** reviewers' norms on average.
+:::
+::: {.answer .red}
+::: {.answer-label}
+How to divide the city
+:::
+**ZIP codes beat wards**: they meet the 7-area requirement, match the addresses people use today, and form compact areas instead of long strips. Reviewer normalization matters too: it lifts old-line Creole rooms and lowers some tourist favourites.
+:::
+:::
+
+**What ZIP codes reveal and what they hide.** ZIP codes reveal that the tourist core is not where the best-scoring restaurants are. ZIP codes 70112, 70116 and 70130 (the French Quarter and CBD) hold `r fmt(sum(core_zips$rated_restaurants))` rated restaurants but average `r sgn(core_avg)`, below experienced reviewers' usual rating, while the three best ZIP codes (`r knitr::combine_words(usable_zip$area[1:3])`) all lie outside that core. What ZIP codes hide is the variety inside the busiest area. ZIP `r biggest_zip$area` holds `r biggest_zip$restaurants` of the group's restaurants, including `r knitr::combine_words(top10$name[top10$zcta == biggest_zip$area])` from the top 10, but its average (`r sgn(zcta_results$avg_normalized[zcta_results$area == biggest_zip$area])`) is pulled down by many ordinary places around them.
+
+## Limitations {#limitations}
+
+- **The data is a snapshot.** Reviews end in `r format(last_review, "%B %Y")`, and "open" means open at that time. Some restaurants have since closed or opened.
+- **Yelp is not every restaurant or every diner.** The Open Dataset is a subset of Yelp, and Yelp reviewers are not a random sample of diners.
+- **Categories are self-reported.** A steakhouse can tag itself "Seafood" (Mr John's), and a festival can tag itself "Restaurants". The non-dining rule removes the obvious cases, not all of them.
+- **The adjusted score reflects a small group.** Only `r pct(threshold_table$pct_reviewers[threshold_table$min_reviews == min_reviewer_reviews], 0.1)` of reviewers are eligible. Their tastes, often frequent local diners, may differ from a first-time visitor's.
+- **The baseline is within the group only.** A reviewer's mean is computed from their Seafood, Cajun/Creole and Southern reviews, not all their Yelp reviews.
+- **Area results rest on small counts.** ZIP `r best_zip$area`'s average comes from `r best_zip$rated_restaurants` restaurants, and it leads ZIP `r second_zip$area` by only `r sprintf("%.2f", best_zip$avg_normalized - second_zip$avg_normalized)` stars. It is the top ZIP code at `r wins_zip` of 5 thresholds, but a simple average does not account for how many restaurants an area has.
+- **Boundary details.** ZCTAs approximate ZIP codes but are not identical to them, and a few ZIP codes (70139, 70163) are single buildings. `r ward_row$"Unmatched restaurants"` lakefront restaurants fall outside the ward polygons, and the City's neighborhood areas place part of the Warehouse District inside "Lower Garden District".
+
+## Reproducing this report {#reproduce}
+
+1. Download the **Yelp Open Dataset** from <https://business.yelp.com/data/resources/open-dataset/> and extract the JSON files into `yelp_dataset/`. This folder is git-ignored.
+2. Run `Rscript R/import.R` once, which takes about `r round((import_log$business_seconds + import_log$review_seconds) / 60)` minutes. It writes the `.rds` files to `data/new_orleans/`.
+3. Install packages with `renv::restore()`, using `renv.lock`.
+4. Render the website with `quarto render` (writes to `docs/`). All figures are also saved as PNG files in `figures/`.
+
+| File | Purpose |
+|---|---|
+| `R/import.R` | Large-file JSON import, chunked review filter, saves `.rds` |
+| `R/analysis.R` | Every cleaning, join, spatial and rating step (shown section by section above) |
+| `yelp_new_orleans_project.qmd` | This report |
+| `styles/nola.scss` | Page design |
+| `data/boundaries/` | Ward and neighborhood GeoJSON from data.nola.gov |
+| `figures/` | Every figure as a PNG |
+
+**Packages.** The tidyverse (dplyr, tidyr, stringr, purrr, ggplot2, lubridate) plus jsonlite and stringi for the import, sf and tigris for the spatial work, scales and viridis for the charts, and two extras: **patchwork** for side-by-side maps and **ggrepel** for non-overlapping labels. Their versions are recorded in `renv.lock`.
+
+```{r}
+#| label: packages
+#| eval: false
+```
+
+```{r}
+#| label: settings
+#| eval: false
+```
+
+```{r}
+#| label: figure-style
+#| eval: false
+```
+
+<details><summary>Session info</summary>
+
+```{r}
+#| label: session-info
+#| echo: false
+sessionInfo()
+```
+
+</details>
+
+::: {.site-footer}
+Built with R and Quarto · Data © Yelp Open Dataset (academic use), U.S. Census Bureau, City of New Orleans
+:::

@@ -1,0 +1,23 @@
+project:
+  type: website
+  output-dir: docs
+  render:
+    - yelp_new_orleans_project.qmd
+    - interactive_tool.qmd
+
+website:
+  title: "New Orleans Restaurant Finder"
+  page-navigation: false
+  navbar:
+    left:
+      - href: yelp_new_orleans_project.qmd
+        text: Report
+      - href: interactive_tool.qmd
+        text: Interactive Tool
+
+format:
+  html:
+    theme: [cosmo, styles/nola.scss]
+    page-layout: full
+    smooth-scroll: true
+    anchor-sections: true

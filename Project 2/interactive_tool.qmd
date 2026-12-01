@@ -1,0 +1,150 @@
+---
+pagetitle: "Interactive Tool · New Orleans Restaurant Finder"
+lang: en
+title-block-style: none
+body-classes: finder-page
+format:
+  html:
+    code-fold: true
+    code-summary: "Show code"
+    code-overflow: wrap
+    include-in-header:
+      text: |
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous" referrerpolicy="no-referrer">
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+# The tool uses the same data steps as the report (R/analysis.R), then
+# R/tool_data.R turns them into the JSON the page embeds.
+source("R/analysis.R")
+source("R/tool_data.R")
+knitr::read_chunk("R/tool_data.R")
+fmt <- function(x) scales::comma(x)
+```
+
+::: {.hero .hero-compact}
+::: {.eyebrow}
+Interactive tool
+:::
+
+::: {.hero-title}
+Find a restaurant in New Orleans
+:::
+
+::: {.lede}
+Search all `r fmt(tool_meta$restaurants)` Yelp restaurants inside the city limits. Filter by food type, ZIP code, ward, neighborhood and rating, or click an area on the map to filter to it. Restaurants ranked in the [report](yelp_new_orleans_project.qmd) also show their reviewer-adjusted score.
+:::
+:::
+
+```{=html}
+<div id="finder" class="finder">
+  <p class="finder-loading">Loading the map… This tool needs JavaScript and an internet connection for the map tiles.</p>
+</div>
+```
+
+## How to use it
+
+::: {.answer-grid}
+::: {.answer}
+::: {.answer-label}
+Filter
+:::
+
+Use the buttons above the map. **Food type**, **ZIP code**, **Ward** and **Neighborhood** each open a list with the number of matching restaurants next to every choice. **Rating** sets a minimum Yelp star rating, a minimum number of reviews, or limits the list to the restaurants ranked in the report.
+:::
+
+::: {.answer .gold}
+::: {.answer-label}
+Explore the map
+:::
+
+Switch the boundaries between ZIP codes, wards and neighborhoods in the map's top-right box. Hover over an area to see its name; click it to filter to that area, and click again to remove it. Dot colour shows Yelp stars, from light (2.5 or less) to dark (4.5 or 5).
+:::
+
+::: {.answer .red}
+::: {.answer-label}
+Pick a restaurant
+:::
+
+Click a dot or a name in the results list for the address, food types, the report's score where there is one, and a Google Maps link. Results are sorted by the report's adjusted score first, then by Yelp stars; use **Sort by** to change that.
+:::
+:::
+
+## About the data
+
+- **Which restaurants.** Every business Yelp lists as a restaurant whose location falls inside the official New Orleans city boundary (`r fmt(tool_meta$restaurants)`), minus festivals, tours and cooking schools. This is the same definition as Step 2 of the report.
+- **Open or closed.** Status as of the Yelp Open Dataset snapshot, whose reviews run through `r tool_meta$last_review`. **Open only** is on by default (`r fmt(tool_meta$open)` restaurants); some places will have opened or closed since.
+- **Yelp stars.** The average rating from all reviewers, rounded by Yelp to the nearest half star.
+- **The report's adjusted score.** For the `r tool_meta$ranked` open Seafood, Cajun/Creole and Southern restaurants with at least `r tool_meta$min_eligible_reviews` reviews from experienced reviewers (people with `r tool_meta$min_reviewer_reviews`+ reviews in the group), the score is how many stars above or below their own usual rating those reviewers gave. The [report](yelp_new_orleans_project.qmd) explains why this is fairer than raw stars. Other restaurants show Yelp stars only.
+- **Food types.** Yelp's own labels, and a restaurant can have several. The list offers the `r length(food_types)` types that cover at least `r min_food_type_restaurants` restaurants; rarer labels, and labels that are not food (bars, event spaces), can still be found with the search box.
+- **Areas.** ZIP codes are the Census Bureau's 2020 ZIP Code Tabulation Areas, cut to the city boundary. Wards and neighborhoods come from data.nola.gov. Each restaurant is placed in an area with the same spatial joins as the report.
+
+## How it was built
+
+The data is prepared in R by `R/tool_data.R` (shown below), starting from the same objects as the report. It is embedded in this page as JSON, and a short JavaScript file, `tool/finder.js`, filters it and draws the map with [Leaflet](https://leafletjs.com). Everything runs in the browser, so the website needs no server and works on GitHub Pages.
+
+```{r}
+#| label: tool-settings
+#| eval: false
+#| code-summary: "Settings"
+```
+
+```{r}
+#| label: tool-restaurants
+#| eval: false
+#| code-summary: "Restaurants and the areas they sit in"
+```
+
+```{r}
+#| label: tool-categories
+#| eval: false
+#| code-summary: "Food types"
+```
+
+```{r}
+#| label: tool-report-scores
+#| eval: false
+#| code-summary: "The report's scores"
+```
+
+```{r}
+#| label: tool-area-names
+#| eval: false
+#| code-summary: "Area names"
+```
+
+```{r}
+#| label: tool-boundaries
+#| eval: false
+#| code-summary: "Boundaries for the map"
+```
+
+```{r}
+#| label: tool-json
+#| eval: false
+#| code-summary: "Packaging everything as JSON"
+```
+
+::: {.site-footer}
+Built with R, Quarto and Leaflet · Data © Yelp Open Dataset (academic use), U.S. Census Bureau, City of New Orleans · Map tiles © Esri
+:::
+
+```{r}
+#| label: embed
+#| echo: false
+#| output: asis
+# Embed the data, then the script that runs the tool
+cat("```{=html}\n",
+    '<script id="finder-data" type="application/json">',
+    gsub("</", "<\\/", finder_json, fixed = TRUE),
+    "</script>\n<script>\n",
+    paste(readLines("tool/finder.js", warn = FALSE), collapse = "\n"),
+    "\n</script>\n```\n", sep = "")
+```
