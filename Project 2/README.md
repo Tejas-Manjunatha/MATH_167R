@@ -2,9 +2,11 @@
 
 **Research question:** Where can a visitor find the best seafood, Cajun/Creole and Southern restaurants in New Orleans, and do wards or ZIP codes better identify where the most reliably high-rated options are?
 
-### [View the complete report →](docs/yelp_new_orleans_project.html)
+### [View the complete report →](https://raw.githack.com/Tejas-Manjunatha/MATH_167R/main/Project%202/docs/yelp_new_orleans_project.html)
 
-The report is a small Quarto website with two tabs: **Report** (this analysis) and **Interactive Tool**, a map-based search of all 2,193 restaurants inside New Orleans that filters by food type, ZIP code, ward, neighborhood and rating. With GitHub Pages turned on for the `docs/` folder, the site opens at `https://<username>.github.io/<repository>/`.
+### [Open the Interactive Tool →](https://raw.githack.com/Tejas-Manjunatha/MATH_167R/main/Project%202/docs/interactive_tool.html)
+
+The report is a small Quarto website with two tabs: **Report** (this analysis) and **Interactive Tool**, a map-based search of all 2,193 restaurants inside New Orleans that filters by food type, ZIP code, ward, neighborhood and rating. GitHub shows HTML files as source code, so the links above open the rendered site through [raw.githack.com](https://raw.githack.com), a free service that serves the files in [`docs/`](docs/) straight from this repository. To view it offline instead, download the repository and open `docs/index.html`.
 
 ## Executive summary
 
