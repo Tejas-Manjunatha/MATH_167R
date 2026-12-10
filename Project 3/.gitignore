@@ -1,0 +1,11 @@
+# Course assignment instructions (.qmd, .html and _files/) are not part of the project
+project_3_customer_segmentation_retention*
+
+# R / Quarto / OS clutter
+.Rhistory
+.RData
+.Rproj.user/
+.quarto/
+**/*.quarto_ipynb
+*_files/
+.DS_Store

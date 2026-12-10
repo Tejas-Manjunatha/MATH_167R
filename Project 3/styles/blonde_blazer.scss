@@ -1,0 +1,104 @@
+/*-- scss:defaults --*/
+// "Blonde Blazer" theme, sampled from the costume:
+// bright sky-blue bodysuit, deep-blue gloves/boots, gold collar, white suit,
+// periwinkle mask, red-orange gem.
+
+$bb-white:      #fffefa;   // white suit: page background
+$bb-panel:      #f1f9ff;   // very light suit blue: code / panels
+$bb-ink:        #0f2a40;   // body text
+$bb-deep:       #116399;   // gloves & boots
+$bb-deep-dark:  #0b4a75;   // headings (deep blue, high contrast)
+$bb-bright:     #2eb0ff;   // bodysuit (bright blue accent)
+$bb-link:       #0a78c2;   // bright blue that is still readable as text
+$bb-mask:       #5570d0;   // mask
+$bb-gold:       #ffd129;   // collar / hero glow
+$bb-gold-mid:   #f2b705;   // rules and borders on white
+$bb-gold-text:  #9c6c00;   // gold that is dark enough for text on white
+$bb-gem:        #e0452b;   // gem
+
+$body-bg:        $bb-white;
+$body-color:     $bb-ink;
+$primary:        $bb-link;
+$secondary:      $bb-gold-mid;
+$info:           $bb-bright;
+$warning:        $bb-gold-mid;
+$link-color:     $bb-link;
+$headings-color: $bb-deep-dark;
+$headings-font-weight: 700;
+$code-color:     $bb-deep;
+$border-color:   #dbe9f5;
+$table-border-color: #dbe9f5;
+
+// Callouts
+$callout-color-note:      $bb-bright;
+$callout-color-tip:       $bb-mask;
+$callout-color-important: $bb-gold-mid;
+$callout-color-warning:   $bb-gem;
+$callout-color-caution:   $bb-gem;
+
+/*-- scss:rules --*/
+
+// Title banner: glove blue -> bright bodysuit blue, with a gold collar stripe
+.quarto-title-banner {
+  background: linear-gradient(115deg, $bb-deep 0%, #1a8bd6 55%, $bb-bright 100%);
+  border-bottom: 7px solid $bb-gold;
+  margin-bottom: 2rem;
+
+  .title {
+    color: #ffffff;
+    letter-spacing: 0.01em;
+    text-shadow: 0 1px 2px rgba(11, 74, 117, 0.35);
+  }
+  .subtitle { color: $bb-gold; font-weight: 600; }
+}
+
+// Author / date row sits below the banner, on the white page
+.quarto-title-meta-heading { color: $bb-gold-text !important; font-weight: 700; }
+.quarto-title-meta-contents, .quarto-title-meta-contents p { color: $bb-deep-dark !important; }
+
+// Section headings: deep blue text, gold rule, gold section numbers
+h1 {
+  border-bottom: 4px solid $bb-gold-mid;
+  padding-bottom: 0.3rem;
+  margin-top: 2.5rem;
+}
+.quarto-title-banner h1.title { border-bottom-color: $bb-gold; }
+h2 { border-bottom: 2px solid rgba($bb-bright, 0.35); padding-bottom: 0.2rem; }
+h3 { color: $bb-deep; }
+.header-section-number { color: $bb-gold-text; }
+
+// Links
+a { text-decoration-color: rgba($bb-bright, 0.5); }
+a:hover { color: $bb-deep-dark; text-decoration-color: $bb-gold-mid; }
+
+// Tables: glove-blue header with a gold collar underline, light-blue striping
+.table {
+  --bs-table-bg: transparent;
+  --bs-table-striped-bg: transparent;
+  --bs-table-accent-bg: transparent;
+  tbody tr:nth-child(odd) > * { box-shadow: none; background-color: transparent; }
+  thead th {
+    background-color: $bb-deep;
+    color: #ffffff;
+    border-bottom: 3px solid $bb-gold !important;
+    vertical-align: bottom;
+  }
+  tbody tr:nth-child(even) { background-color: rgba($bb-bright, 0.07); }
+}
+caption, .table-caption, .figure-caption, figcaption { color: #4f6375; }
+
+// Code: light suit-blue panel with a bright blue edge
+div.sourceCode, pre.sourceCode {
+  background-color: $bb-panel;
+  border-left: 3px solid $bb-bright;
+  border-radius: 4px;
+}
+code { background-color: rgba($bb-bright, 0.10); }
+details > summary {
+  color: $bb-link;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+// Callouts on pure white so they lift off the page
+.callout { background-color: #ffffff; }
